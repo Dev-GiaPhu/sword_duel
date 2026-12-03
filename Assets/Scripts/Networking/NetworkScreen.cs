@@ -35,10 +35,41 @@ public class NetworkScreen : MonoBehaviour
 
     private Lobby _hostLoby;
 
+    private void Awake()
+    {
+        // Recover UI references when a prefab override was not preserved by
+        // the Unity-version upgrade. The scene objects keep stable names.
+        if (statusText == null)
+        {
+            statusText = GetComponentsInChildren<TMP_Text>(true)
+                .FirstOrDefault(textComponent => textComponent.gameObject.name == "StatusText");
+        }
+
+        if (listParent == null)
+        {
+            listParent = GetComponentsInChildren<Transform>(true)
+                .FirstOrDefault(child => child.name == "List");
+        }
+
+        if (lobbiesPanel == null)
+        {
+            var panel = GetComponentsInChildren<Transform>(true)
+                .FirstOrDefault(child => child.name == "ClientPanel");
+            lobbiesPanel = panel != null ? panel.gameObject : null;
+        }
+    }
+
     void SetStatus(string s)
     {
         Debug.Log(s);
-        statusText.text = s;
+        if (statusText != null)
+        {
+            statusText.text = s;
+        }
+        else
+        {
+            Debug.LogWarning("NetworkScreen.statusText is not assigned; status message was only written to the Console.");
+        }
     }
 
     void HandleException(Exception e)
@@ -61,7 +92,10 @@ public class NetworkScreen : MonoBehaviour
             playerName = await AuthenticationService.Instance.GetPlayerNameAsync();
 
             SetStatus($"Signed in as {playerName}");
-            onSignIn.Invoke();
+            if (onSignIn != null)
+            {
+                onSignIn.Invoke();
+            }
         }
         catch (Exception ex)
         {
@@ -77,6 +111,12 @@ public class NetworkScreen : MonoBehaviour
     private static void SetupNetworkLogging()
     {
         var nm = NetworkManager.Singleton;
+        if (nm == null)
+        {
+            Debug.LogError("NetworkScreen could not find NetworkManager.Singleton.");
+            return;
+        }
+
         nm.NetworkConfig.EnableNetworkLogs = true;
         nm.OnClientConnectedCallback += clientId =>
         {
@@ -190,6 +230,13 @@ public class NetworkScreen : MonoBehaviour
     
     void RebuildList(List<Lobby> lobbies)
     {
+        if (listParent == null)
+        {
+            Debug.LogError("NetworkScreen.listParent is not assigned.");
+            SetStatus($"Found {lobbies.Count} lobbies");
+            return;
+        }
+
         for (var i = listParent.childCount - 1; i >= 0; i--)
         {
             Destroy(listParent.GetChild(i).gameObject);
@@ -198,6 +245,12 @@ public class NetworkScreen : MonoBehaviour
 
         foreach (var lobby in lobbies)
         {
+            if (rowPrefab == null)
+            {
+                Debug.LogError("NetworkScreen.rowPrefab is not assigned.");
+                return;
+            }
+
             var row = Instantiate(rowPrefab, listParent);
             row.label.text = lobby.Name;
             row.button.onClick.AddListener(() =>
@@ -209,7 +262,11 @@ public class NetworkScreen : MonoBehaviour
 
     private async void ConnectToLobby(Lobby lobby)
     {
-        lobbiesPanel.SetActive(false);
+        if (lobbiesPanel != null)
+        {
+            lobbiesPanel.SetActive(false);
+        }
+
         try
         {
             SetStatus("Joining lobby...");
@@ -227,7 +284,10 @@ public class NetworkScreen : MonoBehaviour
         }
         catch (Exception ex)
         {
-            lobbiesPanel.SetActive(true);
+            if (lobbiesPanel != null)
+            {
+                lobbiesPanel.SetActive(true);
+            }
             HandleException(ex);
         }
     }
@@ -235,7 +295,18 @@ public class NetworkScreen : MonoBehaviour
     public void ConnectByIp()
     {
         var nm = NetworkManager.Singleton;
+        if (nm == null || ipField == null)
+        {
+            HandleException(new InvalidOperationException("Local IP connection is not configured in this scene."));
+            return;
+        }
+
         var utp = nm.GetComponent<UnityTransport>();
+        if (utp == null)
+        {
+            HandleException(new InvalidOperationException("UnityTransport is missing from NetworkManager."));
+            return;
+        }
 
         utp.ConnectionData.Address = ipField.text;
 

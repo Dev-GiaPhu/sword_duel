@@ -20,20 +20,52 @@ public class GameController : NetworkBehaviour
 
     public UnityEvent onStartGame;
 
+    private static bool HasRuntimeReferences(KnightInfo knight)
+    {
+        return knight != null &&
+               knight.inputHandler != null &&
+               knight.controller != null &&
+               knight.animator != null;
+    }
+
+    private static bool HasControllerReferences(KnightInfo knight)
+    {
+        return HasRuntimeReferences(knight) &&
+               knight.controller.controller != null &&
+               knight.controller.comboSystem != null;
+    }
+
     
     
     public void RebuildPlayerList()
     {
-        knights = FindObjectsByType<KnightInfo>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        var foundKnights = FindObjectsByType<KnightInfo>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        var validKnights = new List<KnightInfo>(foundKnights.Length);
+        foreach (var knight in foundKnights)
+        {
+            // Ignore stale scene prefab instances whose serialized references
+            // were lost during a Unity-version/prefab upgrade.
+            if (HasRuntimeReferences(knight))
+            {
+                validKnights.Add(knight);
+            }
+        }
+
+        knights = validKnights.ToArray();
         Debug.Log("RebuildPlayers " + knights.Length);
         
         var nm = NetworkManager.Singleton;
+        if (nm == null)
+        {
+            return;
+        }
+
         Debug.Log($"IsServer: {nm.IsServer} IsHost: {nm.IsHost} IsClient: {nm.IsClient}");
 
         for (var i = 0; i < knights.Length; i++)
         {
             knights[i].gameObject.name = $"Knight {i}";
-            if (nm.IsServer)
+            if (nm.IsServer && HasControllerReferences(knights[i]))
             {
                 Debug.Log("RebuildPlayers " + knights[i].gameObject.name);
                 knights[i].controller.Respawn();
@@ -56,6 +88,11 @@ public class GameController : NetworkBehaviour
     {
         for (var i = 0; i < knights.Length; i++)
         {
+            if (!HasControllerReferences(knights[i]) || spawnPoints == null || i >= spawnPoints.Length || spawnPoints[i] == null)
+            {
+                continue;
+            }
+
             Debug.Log($"Respawning {i} {knights[i].gameObject.name} at {spawnPoints[i].position}");
             knights[i].controller.controller.enabled = false;
             knights[i].transform.position = spawnPoints[i].position;
@@ -69,6 +106,11 @@ public class GameController : NetworkBehaviour
     
     void Tick(KnightInfo pc)
     {
+        if (!HasControllerReferences(pc))
+        {
+            return;
+        }
+
         var inputs = pc.inputHandler.ReadInputs();
         var animState = pc.animator.GetAnimState();
         if (animState.isAttacking)
@@ -89,6 +131,11 @@ public class GameController : NetworkBehaviour
         
         foreach (var knight in knights)
         {
+            if (knight == null || knight.controller == null)
+            {
+                continue;
+            }
+
             if (knight.controller.playerState.Value == PlayerState.Death)
             {
                 Debug.Log(knight.gameObject.name + " has died");
@@ -122,14 +169,27 @@ public class GameController : NetworkBehaviour
 
     private void ServerTick()
     {
+        if (knights == null)
+        {
+            return;
+        }
+
         foreach (var knight in knights) Tick(knight);
     }
 
     public void ClientTick()
     {
+        if (knights == null)
+        {
+            return;
+        }
+
         foreach (var knight in knights)
         {
-            knight.animator.Tick();
+            if (knight != null && knight.animator != null)
+            {
+                knight.animator.Tick();
+            }
         }
     }
     
