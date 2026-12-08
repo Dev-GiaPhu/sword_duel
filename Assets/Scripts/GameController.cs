@@ -8,6 +8,9 @@ using UnityEngine.SceneManagement;
 
 public class GameController : NetworkBehaviour
 {
+    public static GameController Instance { get; private set; }
+    public static event Action<string, string> ChatMessageReceived;
+
     public HitController hitController;
     
     public KnightInfo[] knights;
@@ -19,6 +22,56 @@ public class GameController : NetworkBehaviour
     public float respawnTime = -1;
 
     public UnityEvent onStartGame;
+
+    private void Awake()
+    {
+        if (Instance == null)
+        {
+            Instance = this;
+        }
+    }
+
+    public override void OnNetworkSpawn()
+    {
+        Instance = this;
+    }
+
+    public override void OnNetworkDespawn()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+    }
+
+    public void SendChatMessage(string message)
+    {
+        if (!IsSpawned || !IsClient || string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        var cleanMessage = message.Trim();
+        if (cleanMessage.Length > 480)
+        {
+            cleanMessage = cleanMessage.Substring(0, 480);
+        }
+
+        SubmitChatRpc(cleanMessage);
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    private void SubmitChatRpc(string message, RpcParams rpcParams = default)
+    {
+        var sender = $"Player {rpcParams.Receive.SenderClientId + 1}";
+        BroadcastChatClientRpc(sender, message);
+    }
+
+    [ClientRpc]
+    private void BroadcastChatClientRpc(string sender, string message)
+    {
+        ChatMessageReceived?.Invoke(sender, message);
+    }
 
     private static bool HasRuntimeReferences(KnightInfo knight)
     {

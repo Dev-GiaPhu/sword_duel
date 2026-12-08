@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
 
-public class NetworkPlayer : NetworkBehaviour
+public partial class NetworkPlayer : NetworkBehaviour
 {
     public UnityEvent onOwner;
 
@@ -20,6 +20,8 @@ public class NetworkPlayer : NetworkBehaviour
     
     public override void OnNetworkSpawn()
     {
+        RegisterChatInstance();
+        ChatPanel.EnsureOverlay();
         // Runs on server + clients when THIS object becomes spawned for that instance
         Debug.Log($"Spawned: {name} | IsServer={IsServer} IsOwner={IsOwner} OwnerClientId={OwnerClientId}");
         
@@ -48,6 +50,29 @@ public class NetworkPlayer : NetworkBehaviour
     public void Respawn()
     {
         this.controller.Respawn();
+    }
+
+    public void SetChatInputBlocked(bool blocked)
+    {
+        if (!IsOwner)
+        {
+            return;
+        }
+
+        if (localInput != null)
+        {
+            localInput.enabled = !blocked;
+        }
+
+        var rpcInputs = GetComponentInChildren<RpcInputs>(true);
+        if (rpcInputs != null)
+        {
+            rpcInputs.SetInputBlocked(blocked);
+            if (blocked)
+            {
+                rpcInputs.ClearInputs();
+            }
+        }
     }
 
     [ClientRpc]
